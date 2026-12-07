@@ -45,7 +45,7 @@ On first start the server creates the schema (`server/schema.sql`) and seeds the
 
 ## Deploy on Vercel
 
-The API runs as one Vercel function: `api/index.js` wraps the same Express app, and `vercel.json` rewrites every request to it. Vercel preserves the original URL inside the function, so `/api/...` routes behave exactly as they do locally. Only the browser assets (`index.html`, `style.css`, `data.js`, `api.js`, `app.js`, `view.js`) are served publicly; source files, configs and env files return 404.
+The API runs as one Vercel function: `api/index.js` wraps the same Express app. `npm run build` stages the browser assets into `public/` (the static output directory), and `vercel.json` routes only `/api/*` to the function. Vercel preserves the original URL inside the function, so `/api/...` routes behave exactly as they do locally. Source files, configs and env files are never in `public/`, so they are not exposed.
 
 1. Push the project to GitHub and import the repository on Vercel (framework preset **Other**).
 2. Add the environment variable `DATABASE_URL` in the Vercel project settings (the pooled Neon connection string; the Neon ↔ Vercel integration can inject it automatically).
@@ -182,7 +182,7 @@ responses include the refreshed state snapshot so the UI stays in sync.
 | `server/index.js` | Local entry point (boots the app and listens) |
 | `server/app.js` | Express app: static hosting and REST routes |
 | `api/index.js` | Vercel serverless entry point (exports the Express app) |
-| `vercel.json` | Vercel routing (all requests → `api/index.js`) and function config |
+| `vercel.json` | Vercel output directory (`public/`), function config and `/api/*` routing |
 | `server/db.js` | Neon pool, schema, state hydration and persistence |
 | `server/auth.js` | Token sessions and role middleware |
 | `server/passwords.js` | scrypt hashing/verification |
