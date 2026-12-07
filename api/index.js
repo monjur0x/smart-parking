@@ -28,13 +28,20 @@ function prepare() {
 }
 
 module.exports = async (req, res) => {
+  if (!process.env.DATABASE_URL) {
+    console.error('[fatal] DATABASE_URL is not set for this deployment.');
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ error: 'DATABASE_URL is not configured for this deployment.' }));
+    return;
+  }
   try {
     await prepare();
   } catch (err) {
     console.error('[fatal] Database preparation failed:', err);
     res.statusCode = 500;
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: 'Database unavailable.' }));
+    res.end(JSON.stringify({ error: 'Database unavailable.', code: err.code || 'UNKNOWN' }));
     return;
   }
   app(req, res);
