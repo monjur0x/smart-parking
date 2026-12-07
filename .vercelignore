@@ -1,0 +1,11 @@
+# Never upload secrets or local Neon metadata to Vercel.
+.env
+.env.*
+!.env.example
+.neon
+
+# Not needed at runtime.
+node_modules
+*.pdf
+*.log
+tmp/

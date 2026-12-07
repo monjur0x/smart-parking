@@ -1,8 +1,9 @@
 /* Smart Parking Management System — data layer
- * Pure browser store: seed data, CRUD helpers, business rules, localStorage persistence.
- * Loaded as a classic script (no build step, works from file://).
+ * Pure business rules + validation shared by browser and server.
+ * In the browser it is loaded as a classic script; the Node backend imports
+ * this same file so validation logic is never duplicated.
  */
-(function () {
+(function (global) {
   'use strict';
 
   const DATA_KEY = 'spms_data_v2';
@@ -927,6 +928,7 @@
     load: load,
     save: save,
     reset: reset,
+    createSeedState: createSeedState,
     setSessionUserId: setSessionUserId,
     getSessionUser: getSessionUser,
     authenticate: authenticate,
@@ -992,5 +994,9 @@
     sessionsCsv: sessionsCsv,
   };
 
-  window.Data = Data;
-})();
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = Data;
+  } else {
+    global.Data = Data;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

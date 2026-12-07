@@ -1,6 +1,6 @@
 # Smart Parking Management System
 
-A complete, front-end-only Smart Parking Management System built with **plain HTML, CSS and JavaScript**. No frameworks, no build step, no backend, no dependencies.
+A Smart Parking Management System built with **plain HTML, CSS and JavaScript** on the front end and a **Node + Express API** backed by **Neon Postgres**. No front-end build step and no frameworks.
 
 It implements all five modules from the project proposal:
 
@@ -12,18 +12,59 @@ It implements all five modules from the project proposal:
 
 Three role-based views are included: **driver**, **attendant** and **administrator**.
 
-## Run it
+## Stack
 
-Open `index.html` directly in a modern browser — everything runs client-side.
+| Layer | Technology |
+|---|---|
+| UI | HTML + CSS + vanilla JavaScript (classic scripts, no build) |
+| API | Node.js + Express |
+| Database | Neon Postgres (normalized tables) |
+| Auth | scrypt password hashing + opaque bearer tokens stored in Postgres |
 
-If your browser restricts `localStorage` on `file://`, serve the folder instead:
+## Setup
+
+Requirements: **Node.js 22+** and a **Neon project**.
+
+1. Get your connection string: Neon Console → your project → **Connect** → copy the `postgresql://…` string.
+2. Create `.env` in the project root:
+   ```bash
+   cp .env.example .env
+   # then edit .env and set DATABASE_URL to your Neon connection string
+   ```
+3. Install, validate and run:
+   ```bash
+   npm install
+   npm run build   # syntax-checks every script and confirms the schema is present
+   npm start
+   ```
+4. Open **http://localhost:3000**
+
+`npm start` loads `.env.local` first, then `.env`. If you use the Neon CLI, `neon init` + `neon deploy` pull the connection variables into `.env.local` for you.
+
+On first start the server creates the schema (`server/schema.sql`) and seeds the demo data automatically. The app must be served by the backend — opening `index.html` from disk will not work because state comes from the API.
+
+## Deploy on Vercel
+
+The API runs as one Vercel function: `api/index.js` wraps the same Express app, and `vercel.json` rewrites every request to it. Vercel preserves the original URL inside the function, so `/api/...` routes behave exactly as they do locally. Only the browser assets (`index.html`, `style.css`, `data.js`, `api.js`, `app.js`, `view.js`) are served publicly; source files, configs and env files return 404.
+
+1. Push the project to GitHub and import the repository on Vercel (framework preset **Other**).
+2. Add the environment variable `DATABASE_URL` in the Vercel project settings (the pooled Neon connection string; the Neon ↔ Vercel integration can inject it automatically).
+3. Deploy. The first request creates the schema and seeds demo data if the database is empty.
+
+Or from the CLI:
 
 ```bash
-python3 -m http.server 8000
-# then open http://localhost:8000
+npx vercel login
+npx vercel link
+npx vercel env add DATABASE_URL   # paste the Neon connection string
+npx vercel --prod
 ```
 
-There is nothing to install and no compile step.
+To create the schema ahead of the first request instead of lazily on a cold start:
+
+```bash
+DATABASE_URL='postgresql://…' npm run db:migrate
+```
 
 ## Demo accounts
 
@@ -69,16 +110,64 @@ You can also register a new account, or use the one-click demo buttons on the si
 
 ## Business rules
 
+All rules live in `data.js` and are executed by the server, so the API is authoritative:
+
 - **Double booking** — a confirmed booking blocks any overlapping booking on the
   same slot. Non-overlapping windows on the same slot are allowed.
 - **Expired bookings** — a confirmed booking whose start time passes without a
   check-in (plus the grace period) is marked expired and its slot is released.
-- **Plates** — stored in upper case and unique among the driver's active vehicles.
+- **Plates** — stored in upper case and unique among active vehicles.
 - **Vehicles** — deactivation is soft; historical sessions and receipts are kept.
 - **Fees** — billable hours are rounded up after the tariff's grace period.
   Example: 1h 20m with a 15-minute grace and ৳5/hour bills 2 hours.
 - **Demo gateway** — a token beginning with `tok_decline` is rejected; anything
   else (or no token, for cash) succeeds.
+
+## Database schema
+
+Normalized tables, created automatically from `server/schema.sql`:
+
+| Table | Purpose |
+|---|---|
+| `users` | Accounts, roles, `password_hash`, active flag |
+| `auth_tokens` | Bearer sessions with expiry |
+| `vehicles` | Plates owned by users |
+| `lots` / `zones` / `slots` | Facility hierarchy and live slot status |
+| `bookings` | Reservations and status |
+| `sessions` | Entry/exit records and fees |
+| `payments` | Completed payments |
+| `tariffs` | Rate and grace per vehicle type |
+
+## API
+
+All endpoints are under `/api`. Mutations require `Authorization: Bearer <token>`;
+responses include the refreshed state snapshot so the UI stays in sync.
+
+| Method | Path | Role |
+|---|---|---|
+| GET | `/health`, `/state` | public |
+| POST | `/auth/register`, `/auth/login` | public |
+| POST | `/auth/logout`, GET `/auth/me`, PATCH `/auth/profile` | signed in |
+| GET/POST | `/users`, PATCH `/users/:id/role`, `/users/:id/active` | administrator |
+| GET/POST | `/vehicles`, PATCH `/vehicles/:id`, `/vehicles/:id/active` | driver / administrator |
+| GET | `/facility`, `/tariffs` | public |
+| POST | `/facility/lots`, `/facility/zones`, `/facility/slots`, DELETE `/facility/lots/:id` | administrator |
+| PATCH | `/slots/:id/status` | attendant / administrator |
+| GET/POST | `/bookings`, PATCH/DELETE `/bookings/:id` | driver / administrator |
+| GET | `/sessions` | attendant / administrator |
+| POST | `/sessions/checkin`, `/sessions/:id/checkout`, `/sessions/:id/pay` | attendant / administrator |
+| PATCH | `/tariffs/:id` | administrator |
+| GET | `/reports` | attendant / administrator |
+| POST | `/reset` | administrator |
+
+## Security notes
+
+- Passwords are hashed with **scrypt** (salt + 64-byte key) and never returned by the API.
+- Sessions use random opaque tokens stored in `auth_tokens` and expire after 7 days.
+- Role checks are enforced **server-side**, not only in the UI.
+- Public registration lets you pick a role for demo convenience; in production it would
+  force `driver` and assign other roles via an administrator.
+- Use `.env` / `.env.local` for secrets — both are gitignored, and `.env*` files are never served over HTTP.
 
 ## Files
 
@@ -86,24 +175,22 @@ You can also register a new account, or use the one-click demo buttons on the si
 |---|---|
 | `index.html` | Application shell (header, view container, modal, toast) |
 | `style.css` | Design system, layout, responsive and print styles |
-| `data.js` | Seed data, localStorage store, validation and business logic |
-| `app.js` | State, authentication, role checks and workflows |
-| `view.js` | Hash router, all screens, modals and delegated event handling |
-
-## Persistence
-
-Data is stored in the browser under:
-
-- `spms_data_v2` — users, vehicles, lots, zones, slots, bookings, sessions,
-  payments and tariffs
-- `spms_session_v2` — the signed-in user id
-
-Clear those keys, or use **Administration → Reset demo data**, to return to the
-seeded state.
+| `data.js` | Shared business rules and validation (browser + server) |
+| `api.js` | Browser API client (bearer token + fetch) |
+| `app.js` | Client controller: state, auth, role checks, workflows |
+| `view.js` | Hash router, screens, modals, delegated events |
+| `server/index.js` | Local entry point (boots the app and listens) |
+| `server/app.js` | Express app: static hosting and REST routes |
+| `api/index.js` | Vercel serverless entry point (exports the Express app) |
+| `vercel.json` | Vercel routing (all requests → `api/index.js`) and function config |
+| `server/db.js` | Neon pool, schema, state hydration and persistence |
+| `server/auth.js` | Token sessions and role middleware |
+| `server/passwords.js` | scrypt hashing/verification |
+| `server/schema.sql` | Normalized Postgres schema |
+| `scripts/build.mjs` | `npm run build`: syntax check + schema presence |
+| `scripts/migrate.mjs` | `npm run db:migrate`: create schema / seed once |
 
 ## Notes
 
-This is the presentation tier of the project. A production deployment would move
-authentication, payments and persistence to a server-side API and database; the
-previous Django/DRF prototype has been replaced by this self-contained
-HTML/CSS/JavaScript application.
+Data is stored in **Neon Postgres**, so it is shared across browsers and devices.
+**Administration → Reset demo data** restores the seeded state (and signs you out).

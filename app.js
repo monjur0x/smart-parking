@@ -1,33 +1,53 @@
 /* Smart Parking Management System — application controller
  * Owns the in-memory state, authentication, routing actions and business workflows.
- * Depends on Data (data.js). Loaded as a classic script.
+ * Reads are synchronous against the hydrated snapshot; mutations go through Api
+ * and replace the snapshot with the server's authoritative response.
+ * Depends on Data (data.js) and Api (api.js). Loaded as a classic script.
  */
 (function () {
   'use strict';
+
+  // Convert a thrown API error into the { ok:false, error } shape the views use.
+  function failure(error) {
+    return { ok: false, error: (error && error.message) || 'Request failed.' };
+  }
 
   const App = {
     state: null,
     user: null,
 
     // ------------------------------------------------------------ lifecycle
-    init() {
-      this.state = Data.load();
-      this.user = Data.getSessionUser(this.state);
-      this.save();
-      return this.state;
-    },
-
-    save() {
-      // Periodic cleanup: release bookings whose start time passed without a
-      // check-in so their slots become available again.
-      Data.releaseExpiredBookings(this.state, Data.GRACE_MINUTES);
-      Data.save(this.state);
-    },
-
-    resetDemo() {
-      this.state = Data.reset();
+    async init() {
+      const initial = await Api.getState();
+      this.state = initial.state;
       this.user = null;
+      if (Api.token()) {
+        try {
+          const me = await Api.me();
+          this.state = me.state;
+          this.user = me.user;
+        } catch (e) {
+          Api.setToken(null);
+          this.user = null;
+        }
+      }
       return this.state;
+    },
+
+    // Kept for callers that still signal "something changed"; state is already
+    // authoritative from the server, so there is nothing to persist here.
+    save() {},
+
+    async resetDemo() {
+      try {
+        const res = await Api.reset();
+        this.state = res.state;
+        this.user = null;
+        Api.setToken(null);
+        return { ok: true, state: res.state };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
     // ------------------------------------------------------------ auth
@@ -47,36 +67,47 @@
       return Boolean(this.user);
     },
 
-    login(email, password) {
-      const user = Data.authenticate(this.state, email, password);
-      if (!user) return { ok: false, error: 'Invalid email or password.' };
-      this.user = user;
-      Data.setSessionUserId(user.id);
-      return { ok: true, user: user };
+    async login(email, password) {
+      try {
+        const res = await Api.login(email, password);
+        Api.setToken(res.token);
+        this.state = res.state;
+        this.user = res.user;
+        return { ok: true, user: res.user };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    register(payload) {
-      const result = Data.addUser(this.state, payload);
-      if (!result.ok) return result;
-      this.user = result.user;
-      Data.setSessionUserId(result.user.id);
-      this.save();
-      return { ok: true, user: result.user };
+    async register(payload) {
+      try {
+        const res = await Api.register(payload);
+        Api.setToken(res.token);
+        this.state = res.state;
+        this.user = res.user;
+        return { ok: true, user: res.user };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
     logout() {
+      const pending = Api.logout().catch(function () {});
+      Api.setToken(null);
       this.user = null;
-      Data.setSessionUserId(null);
+      return pending;
     },
 
-    updateProfile(patch) {
+    async updateProfile(patch) {
       if (!this.user) return { ok: false, error: 'Not signed in.' };
-      const result = Data.updateUser(this.state, this.user.id, patch);
-      if (result.ok) {
-        this.user = result.user;
-        this.save();
+      try {
+        const res = await Api.profile(patch);
+        this.state = res.state;
+        this.user = res.user;
+        return { ok: true, user: res.user };
+      } catch (e) {
+        return failure(e);
       }
-      return result;
     },
 
     // ------------------------------------------------------------ users (admin)
@@ -84,25 +115,38 @@
       return Data.listUsers(this.state);
     },
 
-    addUser(payload) {
-      const result = Data.addUser(this.state, payload);
-      if (result.ok) this.save();
-      return result;
+    async addUser(payload) {
+      try {
+        const res = await Api.addUser(payload);
+        this.state = res.state;
+        return { ok: true, user: res.user || null };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    setUserRole(id, role) {
-      const result = Data.setUserRole(this.state, id, role);
-      if (result.ok) this.save();
-      return result;
+    async setUserRole(id, role) {
+      try {
+        const res = await Api.setUserRole(id, role);
+        this.state = res.state;
+        const user = Data.getUser(this.state, id);
+        return { ok: true, user: user };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    setUserActive(id, active) {
+    async setUserActive(id, active) {
       if (this.user && this.user.id === id && !active) {
         return { ok: false, error: 'You cannot deactivate your own account.' };
       }
-      const result = Data.setUserActive(this.state, id, active);
-      if (result.ok) this.save();
-      return result;
+      try {
+        const res = await Api.setUserActive(id, active);
+        this.state = res.state;
+        return { ok: true, user: Data.getUser(this.state, id) };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
     // ------------------------------------------------------------ vehicles
@@ -118,39 +162,50 @@
       return Data.getVehicle(this.state, id);
     },
 
-    addVehicle(payload) {
+    async addVehicle(payload) {
       if (!this.user) return { ok: false, error: 'Not signed in.' };
-      const result = Data.addVehicle(this.state, {
-        userId: this.user.id,
-        plate: payload.plate,
-        type: payload.type,
-        ownerName: payload.ownerName,
-        phone: payload.phone,
-      });
-      if (result.ok) this.save();
-      return result;
+      try {
+        const res = await Api.addVehicle({
+          plate: payload.plate,
+          type: payload.type,
+          ownerName: payload.ownerName,
+          phone: payload.phone,
+        });
+        this.state = res.state;
+        return { ok: true, vehicle: res.vehicle };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    updateVehicle(id, patch) {
+    async updateVehicle(id, patch) {
       const vehicle = Data.getVehicle(this.state, id);
       if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
       if (!this.can(['administrator']) && (!this.user || vehicle.userId !== this.user.id)) {
         return { ok: false, error: 'You can only edit your own vehicles.' };
       }
-      const result = Data.updateVehicle(this.state, id, patch);
-      if (result.ok) this.save();
-      return result;
+      try {
+        const res = await Api.updateVehicle(id, patch);
+        this.state = res.state;
+        return { ok: true, vehicle: res.vehicle };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    setVehicleActive(id, active) {
+    async setVehicleActive(id, active) {
       const vehicle = Data.getVehicle(this.state, id);
       if (!vehicle) return { ok: false, error: 'Vehicle not found.' };
       if (!this.can(['administrator']) && (!this.user || vehicle.userId !== this.user.id)) {
         return { ok: false, error: 'You can only manage your own vehicles.' };
       }
-      const result = Data.setVehicleActive(this.state, id, active);
-      if (result.ok) this.save();
-      return result;
+      try {
+        const res = await Api.setVehicleActive(id, active);
+        this.state = res.state;
+        return { ok: true, vehicle: res.vehicle };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
     // ------------------------------------------------------------ lots / zones / slots
@@ -190,31 +245,47 @@
       return Data.availableSlotsForWindow(this.state, lotId, zoneId, validStart, validEnd);
     },
 
-    addLot(payload) {
-      const result = Data.addLot(this.state, payload);
-      if (result.ok) this.save();
-      return result;
+    async addLot(payload) {
+      try {
+        const res = await Api.addLot(payload);
+        this.state = res.state;
+        return { ok: true, lot: res.lot, zone: res.zone, slots: res.slots };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    addZone(lotId, name) {
-      const result = Data.addZone(this.state, lotId, name);
-      if (result.ok) this.save();
-      return result;
+    async addZone(lotId, name) {
+      try {
+        const res = await Api.addZone(lotId, name);
+        this.state = res.state;
+        return { ok: true, zone: res.zone };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    addSlots(payload) {
-      const result = Data.addSlots(this.state, payload);
-      if (result.ok) this.save();
-      return result;
+    async addSlots(payload) {
+      try {
+        const res = await Api.addSlots(payload);
+        this.state = res.state;
+        return { ok: true, slots: res.slots };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    deleteLot(id) {
-      const result = Data.deleteLot(this.state, id);
-      if (result.ok) this.save();
-      return result;
+    async deleteLot(id) {
+      try {
+        const res = await Api.deleteLot(id);
+        this.state = res.state;
+        return { ok: true };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    setSlotStatus(id, status) {
+    async setSlotStatus(id, status) {
       if (!this.can(['attendant', 'administrator'])) {
         return { ok: false, error: 'Only attendants and administrators can change slot status.' };
       }
@@ -222,9 +293,13 @@
       if (activeSession && status !== 'occupied') {
         return { ok: false, error: 'Check the vehicle out before changing this slot manually.' };
       }
-      const result = Data.setSlotStatus(this.state, id, status);
-      if (result.ok) this.save();
-      return result;
+      try {
+        const res = await Api.setSlotStatus(id, status);
+        this.state = res.state;
+        return { ok: true, slot: Data.getSlot(this.state, id) };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
     // ------------------------------------------------------------ bookings
@@ -246,39 +321,50 @@
         .sort(function (a, b) { return new Date(a.startTime) - new Date(b.startTime); });
     },
 
-    book(payload) {
+    async book(payload) {
       if (!this.user) return { ok: false, error: 'Sign in to book a space.' };
-      const result = Data.addBooking(this.state, {
-        userId: this.user.id,
-        vehicleId: payload.vehicleId,
-        slotId: payload.slotId,
-        startTime: payload.startTime,
-        endTime: payload.endTime,
-      });
-      if (result.ok) this.save();
-      return result;
+      try {
+        const res = await Api.book({
+          vehicleId: payload.vehicleId,
+          slotId: payload.slotId,
+          startTime: payload.startTime,
+          endTime: payload.endTime,
+        });
+        this.state = res.state;
+        return { ok: true, booking: res.booking };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    modifyBooking(id, payload) {
+    async modifyBooking(id, payload) {
       const booking = Data.getBooking(this.state, id);
       if (!booking) return { ok: false, error: 'Booking not found.' };
       if (!this.can(['administrator']) && (!this.user || booking.userId !== this.user.id)) {
         return { ok: false, error: 'You can only modify your own bookings.' };
       }
-      const result = Data.modifyBooking(this.state, id, payload);
-      if (result.ok) this.save();
-      return result;
+      try {
+        const res = await Api.modifyBooking(id, payload);
+        this.state = res.state;
+        return { ok: true, booking: res.booking };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    cancelBooking(id) {
+    async cancelBooking(id) {
       const booking = Data.getBooking(this.state, id);
       if (!booking) return { ok: false, error: 'Booking not found.' };
       if (!this.can(['administrator']) && (!this.user || booking.userId !== this.user.id)) {
         return { ok: false, error: 'You can only cancel your own bookings.' };
       }
-      const result = Data.cancelBooking(this.state, id);
-      if (result.ok) this.save();
-      return result;
+      try {
+        const res = await Api.cancelBooking(id);
+        this.state = res.state;
+        return { ok: true, booking: Data.getBooking(this.state, id) };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
     // ------------------------------------------------------------ sessions
@@ -294,20 +380,24 @@
       return Data.getSession(this.state, id);
     },
 
-    checkIn(payload) {
-      const vehicle = payload.plate
-        ? Data.findVehicleByPlate(this.state, payload.plate)
-        : Data.getVehicle(this.state, payload.vehicleId);
-      if (!vehicle) return { ok: false, error: 'Unknown vehicle plate.' };
-      const result = Data.checkIn(this.state, { vehicleId: vehicle.id, slotId: payload.slotId });
-      if (result.ok) this.save();
-      return result;
+    async checkIn(payload) {
+      try {
+        const res = await Api.checkIn({ plate: payload.plate, slotId: payload.slotId, vehicleId: payload.vehicleId });
+        this.state = res.state;
+        return { ok: true, session: res.session };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
-    checkOut(id) {
-      const result = Data.checkOut(this.state, id);
-      if (result.ok) this.save();
-      return result;
+    async checkOut(id) {
+      try {
+        const res = await Api.checkOut(id);
+        this.state = res.state;
+        return { ok: true, session: res.session };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
     previewFee(id) {
@@ -322,24 +412,14 @@
       return Math.max(0, (new Date(end) - new Date(session.entryTime)) / 60000);
     },
 
-    paySession(id, method, token) {
-      const session = Data.getSession(this.state, id);
-      if (!session) return { ok: false, error: 'Session not found.' };
-      if (session.paymentId) return { ok: false, error: 'This session is already paid.' };
-      if (!Data.gatewayApproves(token)) {
-        return { ok: false, error: 'Payment declined by the demo gateway (token starts with tok_decline_).' };
+    async paySession(id, method, token) {
+      try {
+        const res = await Api.paySession(id, method, token);
+        this.state = res.state;
+        return { ok: true, payment: res.payment, fee: res.fee };
+      } catch (e) {
+        return failure(e);
       }
-      if (!session.exitTime) {
-        const out = Data.checkOut(this.state, id);
-        if (!out.ok) return out;
-      }
-      const result = Data.addPayment(this.state, {
-        sessionId: id,
-        method: method || 'cash',
-        token: token,
-      });
-      if (result.ok) this.save();
-      return result;
     },
 
     // ------------------------------------------------------------ tariffs / reports
@@ -347,10 +427,14 @@
       return Data.listTariffs(this.state);
     },
 
-    setTariff(id, rate, grace) {
-      const result = Data.updateTariff(this.state, id, rate, grace);
-      if (result.ok) this.save();
-      return result;
+    async setTariff(id, rate, grace) {
+      try {
+        const res = await Api.setTariff(id, rate, grace);
+        this.state = res.state;
+        return { ok: true, tariff: res.tariff };
+      } catch (e) {
+        return failure(e);
+      }
     },
 
     payments() {

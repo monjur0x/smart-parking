@@ -37,12 +37,34 @@
     pendingSlot: null,
 
     // ---------------------------------------------------------- bootstrap
-    init() {
-      App.init();
+    async init() {
       this.root = document.getElementById('view');
+      try {
+        await App.init();
+      } catch (e) {
+        this.bootError(e);
+        return;
+      }
       this.bind();
       window.addEventListener('hashchange', () => this.route());
       this.route();
+    },
+
+    bootError(error) {
+      if (!this.root) return;
+      this.root.innerHTML = `<div class="card auth-card" style="max-width:620px;margin:40px auto">
+        <div class="card-body">
+          <span class="eyebrow">Backend unavailable</span>
+          <h1 style="font-size:24px">Start the server to use the app</h1>
+          <p class="muted mt-8">This build stores data in Neon Postgres through a small Node API, so it must be served by the backend rather than opened directly from disk.</p>
+          <div class="fee-box mt-16">
+            <p class="font-mono">1. Put your Neon connection string in <code>.env</code></p>
+            <p class="font-mono">2. <code>npm install</code></p>
+            <p class="font-mono">3. <code>npm start</code> → open <code>http://localhost:3000</code></p>
+          </div>
+          <p class="hint mt-8">${this.esc(error && error.message ? error.message : 'Could not load application state.')}</p>
+        </div>
+      </div>`;
     },
 
     bind() {
@@ -1216,7 +1238,7 @@
     },
 
     // ---------------------------------------------------------- events: click
-    onClick(e) {
+    async onClick(e) {
       if (e.target && e.target.id === 'modal') { this.closeModal(); return; }
       const el = e.target.closest('[data-action]');
       if (!el) return;
@@ -1228,12 +1250,12 @@
         case 'close-modal': this.closeModal(); break;
         case 'open-profile': this.openProfile(); break;
         case 'logout':
-          App.logout();
+          await App.logout();
           this.toast('Signed out.', 'info');
           this.go('/');
           break;
         case 'demo-login': {
-          const res = App.login(el.getAttribute('data-email'), 'password');
+          const res = await App.login(el.getAttribute('data-email'), 'password');
           if (res.ok) {
             this.toast('Signed in as ' + Data.fullName(res.user) + '.', 'success');
             this.go('/');
@@ -1257,7 +1279,7 @@
           this.go('/booking?slot=' + encodeURIComponent(id));
           break;
         case 'set-slot': {
-          const res = App.setSlotStatus(id, status);
+          const res = await App.setSlotStatus(id, status);
           if (res.ok) {
             this.toast('Slot set to ' + SLOT_LABEL[status] + '.', 'success');
             this.closeModal();
@@ -1269,7 +1291,7 @@
         }
         case 'edit-vehicle': this.openEditVehicle(id); break;
         case 'toggle-vehicle': {
-          const res = App.setVehicleActive(id, el.getAttribute('data-active') === 'true');
+          const res = await App.setVehicleActive(id, el.getAttribute('data-active') === 'true');
           if (res.ok) {
             this.toast(res.vehicle.active ? 'Vehicle reactivated.' : 'Vehicle deactivated.', 'success');
             this.route();
@@ -1281,7 +1303,7 @@
         case 'edit-booking': this.openEditBooking(id); break;
         case 'cancel-booking': {
           if (!confirm('Cancel this booking?')) break;
-          const res = App.cancelBooking(id);
+          const res = await App.cancelBooking(id);
           if (res.ok) { this.toast('Booking cancelled.', 'success'); this.route(); }
           else this.toast(res.error, 'error');
           break;
@@ -1292,7 +1314,7 @@
         case 'add-zone': this.openAddZone(id); break;
         case 'delete-lot': {
           if (!confirm('Delete this lot, its zones and slots?')) break;
-          const res = App.deleteLot(id);
+          const res = await App.deleteLot(id);
           if (res.ok) { this.toast('Lot deleted.', 'success'); this.route(); }
           else this.toast(res.error, 'error');
           break;
@@ -1300,7 +1322,7 @@
         case 'save-tariff': {
           const rate = document.querySelector('[data-rate="' + id + '"]');
           const grace = document.querySelector('[data-grace="' + id + '"]');
-          const res = App.setTariff(id, rate ? rate.value : 0, grace ? grace.value : 0);
+          const res = await App.setTariff(id, rate ? rate.value : 0, grace ? grace.value : 0);
           this.toast(res.ok ? 'Tariff updated.' : res.error, res.ok ? 'success' : 'error');
           if (res.ok) this.route();
           break;
@@ -1317,9 +1339,13 @@
         case 'back': history.length > 1 ? history.back() : this.go('/'); break;
         case 'reset-demo': {
           if (!confirm('Reset all demo data to the seeded state? This clears every change.')) break;
-          App.resetDemo();
-          this.toast('Demo data reset.', 'success');
-          this.route();
+          const resetRes = await App.resetDemo();
+          if (resetRes.ok) {
+            this.toast('Demo data reset. Please sign in again.', 'success');
+            this.go('/');
+          } else {
+            this.toast(resetRes.error, 'error');
+          }
           break;
         }
         default: break;
@@ -1327,7 +1353,7 @@
     },
 
     // ---------------------------------------------------------- events: submit
-    onSubmit(e) {
+    async onSubmit(e) {
       const form = e.target.closest('form[data-form]');
       if (!form) return;
       e.preventDefault();
@@ -1338,7 +1364,7 @@
 
       switch (kind) {
         case 'login': {
-          const res = App.login(value('email'), String(fd.get('password') || ''));
+          const res = await App.login(value('email'), String(fd.get('password') || ''));
           if (!res.ok) { this.toast(res.error, 'error'); return; }
           this.toast('Welcome back, ' + Data.fullName(res.user) + '.', 'success');
           const next = value('next');
@@ -1346,7 +1372,7 @@
           break;
         }
         case 'register': {
-          const res = App.register({
+          const res = await App.register({
             firstName: value('firstName'),
             lastName: value('lastName'),
             email: value('email'),
@@ -1363,7 +1389,7 @@
           const patch = { firstName: value('firstName'), lastName: value('lastName'), phone: value('phone') };
           const password = String(fd.get('password') || '');
           if (password) patch.password = password;
-          const res = App.updateProfile(patch);
+          const res = await App.updateProfile(patch);
           if (!res.ok) { this.toast(res.error, 'error'); return; }
           this.toast('Profile updated.', 'success');
           this.closeModal();
@@ -1371,7 +1397,7 @@
           break;
         }
         case 'vehicle-add': {
-          const res = App.addVehicle({
+          const res = await App.addVehicle({
             plate: value('plate'),
             type: value('type'),
             ownerName: value('ownerName'),
@@ -1383,7 +1409,7 @@
           break;
         }
         case 'vehicle-edit': {
-          const res = App.updateVehicle(id, {
+          const res = await App.updateVehicle(id, {
             plate: value('plate'),
             type: value('type'),
             ownerName: value('ownerName'),
@@ -1396,7 +1422,7 @@
           break;
         }
         case 'booking': {
-          const res = App.book({
+          const res = await App.book({
             slotId: value('slotId'),
             vehicleId: value('vehicleId'),
             startTime: value('startTime'),
@@ -1408,7 +1434,7 @@
           break;
         }
         case 'booking-edit': {
-          const res = App.modifyBooking(id, {
+          const res = await App.modifyBooking(id, {
             vehicleId: value('vehicleId'),
             startTime: value('startTime'),
             endTime: value('endTime'),
@@ -1420,14 +1446,14 @@
           break;
         }
         case 'checkin': {
-          const res = App.checkIn({ plate: value('plate'), slotId: value('slotId') });
+          const res = await App.checkIn({ plate: value('plate'), slotId: value('slotId') });
           if (!res.ok) { this.toast(res.error, 'error'); return; }
           this.toast('Vehicle checked in.', 'success');
           this.route();
           break;
         }
         case 'checkout': {
-          const res = App.paySession(id, value('method'), value('token'));
+          const res = await App.paySession(id, value('method'), value('token'));
           if (!res.ok) { this.toast(res.error, 'error'); return; }
           this.toast('Payment recorded: ' + this.money(res.payment.amount) + '.', 'success');
           this.closeModal();
@@ -1435,7 +1461,7 @@
           break;
         }
         case 'admin-add-user': {
-          const res = App.addUser({
+          const res = await App.addUser({
             firstName: value('firstName'),
             lastName: value('lastName'),
             email: value('email'),
@@ -1449,7 +1475,7 @@
           break;
         }
         case 'facility-add-lot': {
-          const res = App.addLot({
+          const res = await App.addLot({
             name: value('name'),
             address: value('address'),
             zoneName: value('zoneName'),
@@ -1462,7 +1488,7 @@
           break;
         }
         case 'facility-add-slots': {
-          const res = App.addSlots({
+          const res = await App.addSlots({
             lotId: id,
             zoneId: value('zoneId'),
             count: value('count'),
@@ -1475,7 +1501,7 @@
           break;
         }
         case 'facility-add-zone': {
-          const res = App.addZone(id, value('name'));
+          const res = await App.addZone(id, value('name'));
           if (!res.ok) { this.toast(res.error, 'error'); return; }
           this.toast('Zone added.', 'success');
           this.closeModal();
@@ -1496,7 +1522,7 @@
     },
 
     // ---------------------------------------------------------- events: change
-    onChange(e) {
+    async onChange(e) {
       const el = e.target;
 
       if (el.matches('[data-filter]')) {
@@ -1518,14 +1544,14 @@
       }
 
       if (el.matches('[data-user-role]')) {
-        const res = App.setUserRole(el.getAttribute('data-id'), el.value);
+        const res = await App.setUserRole(el.getAttribute('data-id'), el.value);
         this.toast(res.ok ? 'Role updated.' : res.error, res.ok ? 'success' : 'error');
         if (res.ok) this.route();
         return;
       }
 
       if (el.matches('[data-user-active]')) {
-        const res = App.setUserActive(el.getAttribute('data-id'), el.checked);
+        const res = await App.setUserActive(el.getAttribute('data-id'), el.checked);
         if (res.ok) {
           this.toast(el.checked ? 'User activated.' : 'User deactivated.', 'success');
           this.route();

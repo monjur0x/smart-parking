@@ -1,0 +1,22 @@
+{
+  "name": "smart-parking",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Smart Parking Management System — HTML/CSS/JS front end with a Node + Express API backed by Neon Postgres",
+  "main": "server/index.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node --env-file-if-exists=.env.local --env-file-if-exists=.env server/index.js",
+    "dev": "node --env-file-if-exists=.env.local --env-file-if-exists=.env server/index.js",
+    "db:migrate": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/migrate.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.17",
+    "@neon/env": "^2.1.20",
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}
