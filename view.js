@@ -213,6 +213,7 @@
     },
 
     typeLabel(type) { return Data.TYPE_LABEL[type] || type || '—'; },
+    methodLabel(method) { return Data.METHOD_LABEL[method] || method || '—'; },
 
     statusBadge(status) {
       return `<span class="badge badge-${this.esc(status)}">${this.esc(SLOT_LABEL[status] || BOOKING_LABEL[status] || status)}</span>`;
@@ -434,7 +435,7 @@
         ? recent.map((p) => {
             const receipt = App.receipt(p.id);
             const v = receipt ? receipt.vehicle : null;
-            return `<tr><td>${this.fmt(p.createdAt)}</td><td>${this.esc(v ? v.plate : '—')}</td><td>${this.esc(p.method)}</td><td>${this.money(p.amount)}</td><td><a class="btn btn-ghost btn-sm" href="#/receipt/${p.id}">Receipt</a></td></tr>`;
+            return `<tr><td>${this.fmt(p.createdAt)}</td><td>${this.esc(v ? v.plate : '—')}</td><td>${this.esc(this.methodLabel(p.method))}</td><td>${this.money(p.amount)}</td><td><a class="btn btn-ghost btn-sm" href="#/receipt/${p.id}">Receipt</a></td></tr>`;
           }).join('')
         : `<tr><td colspan="5" class="center muted">No payments recorded.</td></tr>`;
       return `<div class="row mt-16">
@@ -984,7 +985,7 @@
           <td>${this.fmt(p.createdAt)}</td>
           <td>${this.esc(v ? v.plate : '—')}</td>
           <td>${this.esc(slot ? slot.number : '—')}<span class="muted block">${this.esc(lot ? lot.name : '')}</span></td>
-          <td>${this.esc(p.method)}</td>
+          <td>${this.esc(this.methodLabel(p.method))}</td>
           <td>${this.money(p.amount)}</td>
           <td><span class="badge badge-free">${this.esc(p.status)}</span></td>
           <td><a class="btn btn-ghost btn-sm" href="#/receipt/${p.id}">Receipt</a></td>
@@ -1016,13 +1017,13 @@
       const methodTotal = methods.reduce((sum, m) => sum + report.methods[m], 0);
       const methodRows = methods.length ? methods.map((m) => {
         const pct = methodTotal ? Math.round((report.methods[m] / methodTotal) * 100) : 0;
-        return `<div class="meter-row"><span class="cap">${this.esc(m)}</span>${this.meter(pct)}<span class="muted">${this.money(report.methods[m])}</span></div>`;
+        return `<div class="meter-row"><span>${this.esc(this.methodLabel(m))}</span>${this.meter(pct)}<span class="muted">${this.money(report.methods[m])}</span></div>`;
       }).join('') : '<p class="muted">No payments yet.</p>';
 
       const recent = report.recentPayments.length ? report.recentPayments.map((p) => {
         const receipt = App.receipt(p.id);
         const v = receipt ? receipt.vehicle : null;
-        return `<tr><td>${this.fmt(p.createdAt)}</td><td>${this.esc(v ? v.plate : '—')}</td><td>${this.esc(p.method)}</td><td>${this.money(p.amount)}</td><td><a class="btn btn-ghost btn-sm" href="#/receipt/${p.id}">Receipt</a></td></tr>`;
+        return `<tr><td>${this.fmt(p.createdAt)}</td><td>${this.esc(v ? v.plate : '—')}</td><td>${this.esc(this.methodLabel(p.method))}</td><td>${this.money(p.amount)}</td><td><a class="btn btn-ghost btn-sm" href="#/receipt/${p.id}">Receipt</a></td></tr>`;
       }).join('') : `<tr><td colspan="5" class="center muted">No payments yet.</td></tr>`;
 
       return `<div class="stat-grid stat-grid--four">
@@ -1084,7 +1085,7 @@
               <div><span class="label">Billed to</span><strong>${this.esc(owner)}</strong><span class="muted">${this.esc(data.user ? data.user.email : '')}</span></div>
               <div><span class="label">Vehicle</span><strong>${this.esc(data.vehicle ? data.vehicle.plate : '—')}</strong><span class="muted">${data.vehicle ? this.typeLabel(data.vehicle.type) : '—'}</span></div>
               <div><span class="label">Location</span><strong>${this.esc(data.lot ? data.lot.name : '—')}</strong><span class="muted">${this.esc(data.zone ? data.zone.name : '')} · Slot ${this.esc(data.slot ? data.slot.number : '—')}</span></div>
-              <div><span class="label">Method</span><strong class="cap">${this.esc(p.method)}</strong><span class="badge badge-free">${this.esc(p.status)}</span></div>
+              <div><span class="label">Method</span><strong>${this.esc(this.methodLabel(p.method))}</strong><span class="badge badge-free">${this.esc(p.status)}</span></div>
             </div>
             <table class="receipt-table"><tbody>
               <tr><td>Entry</td><td>${this.fmtFull(s.entryTime)}</td></tr>
@@ -1204,7 +1205,7 @@
           <div class="detail-row total"><span class="label">Amount due</span><strong>${this.money(fee.amount)}</strong></div>
         </div>
         <form data-form="checkout" data-id="${sessionId}" novalidate>
-          <div class="field"><label>Payment method</label><select name="method"><option value="cash">Cash</option><option value="card">Card</option><option value="upi">UPI</option></select></div>
+          <div class="field"><label>Payment method</label><select name="method">${Data.PAYMENT_METHODS.map((m) => `<option value="${m}">${this.esc(this.methodLabel(m))}</option>`).join('')}</select></div>
           <div class="field"><label>Gateway token <span class="muted">(optional)</span></label><input name="token" placeholder="tok_ok_demo or tok_decline_demo" autocomplete="off"></div>
           <p class="hint">Demo gateway: any token starting with <code>tok_decline</code> is rejected; everything else succeeds. Cash ignores the token.</p>
           <div class="modal-actions"><button class="btn btn-ghost" type="button" data-action="close-modal">Cancel</button><button class="btn btn-primary" type="submit">${cta}</button></div>

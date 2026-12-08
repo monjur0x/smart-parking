@@ -93,7 +93,7 @@ You can also register a new account, or use the one-click demo buttons on the si
 
 - Check a vehicle in by plate and slot
 - Check vehicles out, with automatic fee calculation
-- Process payment (cash / card / UPI) through the demo gateway
+- Process payment (cash / card / bKash) through the demo gateway
 - View active sessions and filter the full entry/exit history
 - Export session history as CSV
 

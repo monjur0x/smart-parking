@@ -18,6 +18,8 @@
 
   const ROLE_LABEL = { driver: 'Driver', attendant: 'Attendant', administrator: 'Administrator' };
   const TYPE_LABEL = { car: 'Car', suv: 'SUV', motorbike: 'Motorbike' };
+  const PAYMENT_METHODS = ['cash', 'card', 'bkash'];
+  const METHOD_LABEL = { cash: 'Cash', card: 'Card', bkash: 'bKash' };
 
   // ---------------------------------------------------------------- helpers
   function uid(prefix) {
@@ -147,7 +149,7 @@
     ];
     const payments = [
       { id: 'py1', sessionId: 'ss3', amount: 10, method: 'card', status: 'paid', token: 'tok_ok_seed', createdAt: oldOut },
-      { id: 'py2', sessionId: 'ss4', amount: 16, method: 'upi', status: 'paid', token: 'tok_ok_seed', createdAt: oldOut2 },
+      { id: 'py2', sessionId: 'ss4', amount: 16, method: 'bkash', status: 'paid', token: 'tok_ok_seed', createdAt: oldOut2 },
     ];
     const bookings = [
       { id: 'bk1', userId: 'u1', vehicleId: 'v1', slotId: slotIdByNumber(slots, 'A-03'), startTime: isoOffset(120), endTime: isoOffset(240), status: 'confirmed', createdAt: nowISO(), cancelledAt: null },
@@ -779,7 +781,7 @@
       id: uid('py'),
       sessionId: session.id,
       amount: fee.amount,
-      method: payload.method || 'cash',
+      method: PAYMENT_METHODS.indexOf(payload.method) >= 0 ? payload.method : 'cash',
       status: 'paid',
       token: String(payload.token || '').trim(),
       createdAt: nowISO(),
@@ -891,7 +893,7 @@
         p.id, p.createdAt, p.sessionId,
         vehicle ? vehicle.plate : '', vehicle ? vehicle.type : '',
         slot ? slot.number : '', lot ? lot.name : '',
-        p.method, p.status, p.amount,
+        METHOD_LABEL[p.method] || p.method, p.status, p.amount,
       ]);
     });
     return rows;
@@ -923,6 +925,8 @@
     BOOKING_STATUS: BOOKING_STATUS,
     ROLE_LABEL: ROLE_LABEL,
     TYPE_LABEL: TYPE_LABEL,
+    PAYMENT_METHODS: PAYMENT_METHODS,
+    METHOD_LABEL: METHOD_LABEL,
     GRACE_MINUTES: GRACE_MINUTES,
 
     load: load,
